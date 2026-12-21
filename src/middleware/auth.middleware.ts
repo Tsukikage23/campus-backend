@@ -5,7 +5,14 @@ import type { Role } from '../types/auth.js';
 const getCookie = (request: Request, name: string) => {
   const cookies = request.headers.cookie?.split(';') ?? [];
   const cookie = cookies.find((entry) => entry.trim().startsWith(`${name}=`));
-  return cookie ? decodeURIComponent(cookie.trim().slice(name.length + 1)) : undefined;
+  if (!cookie) return undefined;
+
+  try {
+    return decodeURIComponent(cookie.trim().slice(name.length + 1));
+  } catch (error) {
+    if (error instanceof URIError) return undefined;
+    throw error;
+  }
 };
 
 export const requireAuth = async (request: Request, _response: Response, next: NextFunction) => {

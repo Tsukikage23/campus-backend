@@ -5,16 +5,21 @@ import {
   deleteSession,
   SESSION_COOKIE_NAME,
 } from '../services/auth.service.js';
+import {
+  googleCallbackRateLimiter,
+  googleLoginRateLimiter,
+  sessionRateLimiter,
+} from '../middleware/authRateLimit.js';
 import { getCookie, requireAuth } from '../middleware/auth.middleware.js';
 
 export const authRouter = Router();
 
-authRouter.get('/google', async (_request, response) => {
+authRouter.get('/google', googleLoginRateLimiter, async (_request, response) => {
   const authorizationUrl = await createGoogleAuthorizationUrl();
   response.redirect(authorizationUrl);
 });
 
-authRouter.get('/google/callback', async (request, response) => {
+authRouter.get('/google/callback', googleCallbackRateLimiter, async (request, response) => {
   const { code, state } = request.query;
   if (typeof code !== 'string' || typeof state !== 'string') {
     response.status(400).json({ error: 'Missing Google OAuth callback parameters' });
@@ -32,11 +37,11 @@ authRouter.get('/google/callback', async (request, response) => {
   response.json({ user: result.user });
 });
 
-authRouter.get('/me', requireAuth, (request, response) => {
+authRouter.get('/me', sessionRateLimiter, requireAuth, (request, response) => {
   response.json({ user: request.user });
 });
 
-authRouter.post('/logout', async (request, response) => {
+authRouter.post('/logout', sessionRateLimiter, async (request, response) => {
   const sessionId = getCookie(request, SESSION_COOKIE_NAME);
   if (sessionId) await deleteSession(sessionId);
 

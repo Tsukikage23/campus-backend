@@ -13,4 +13,8 @@ export const redisConnection = {
   maxRetriesPerRequest: null,
 };
 
-export const redis = new IORedis(redisConnection);
+export const redis = new IORedis({
+  ...redisConnection,
+  // Keep the API client's startup ping bounded; BullMQ keeps its own required unlimited-retry setting.
+  maxRetriesPerRequest: 1,
+});
