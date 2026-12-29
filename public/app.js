@@ -133,9 +133,9 @@ function draw() {
       .map(
         (e) => `<article>
 <button class="art" data-detail="${e.id}" aria-label="Open ${h(e.title)}">${poster(e)}</button>
-<button class="heart" data-save="${e.id}" aria-pressed="${e.saved}" aria-label="Save ${h(e.title)}">${icon(6, e.saved ? 'currentColor' : 'none')}</button>
+<button class="heart" ${e.cancelledAt && !e.saved ? 'hidden' : ''} data-save="${e.id}" aria-pressed="${e.saved}" aria-label="Save ${h(e.title)}">${icon(6, e.saved ? 'currentColor' : 'none')}</button>
 <div class="date">${date(e)}</div><button class="cardtitle" data-detail="${e.id}"><h3>${h(e.title)}</h3></button>
-<div class="meta">${icon(5)}${h(e.location || 'Venue pending')}${e.registered ? '<span class="badge">Registered</span>' : e.odEligible ? '<span class="badge">OD eligible</span>' : ''}</div></article>`,
+<div class="meta">${icon(5)}${h(e.location || 'Venue pending')}${e.cancelledAt ? '<strong class="danger">Cancelled</strong>' : e.registered ? '<span class="badge">Registered</span>' : e.odEligible ? '<span class="badge">OD eligible</span>' : ''}</div></article>`,
       )
       .join('') ||
     '<p class="empty">' +
@@ -173,7 +173,9 @@ function render() {
   const feed = ['Explore', 'Saved', 'Clubs'].includes(page);
   main.innerHTML = `<div class="end head"><div><h1>${title}</h1><p>${sub}</p></div>${feed ? '<label>' + icon(4) + '<input type="search" id="query" aria-label="Search" placeholder="' + (page === 'Clubs' ? 'Search clubs' : 'Search events, clubs or venues') + '"></label>' : ''}</div>`;
   if (!feed) {
-    const mine = events.filter((e) => e.attendees !== undefined);
+    const mine = events.filter(
+      (e) => !e.cancelledAt && e.attendees !== undefined,
+    );
     const managed = clubs.filter(manages);
     main.innerHTML += '<div class="space"></div>';
     if (page === 'My OD') {
@@ -204,7 +206,7 @@ function render() {
       mine
         .map(
           (e) =>
-            `<div class="end list"><button data-detail="${e.id}">${h(e.title)}</button><span>${date(e)} · ${e.attendees} registered</span></div>`,
+            `<div class="end list"><button data-detail="${e.id}">${h(e.title)}</button><span>${date(e)} · ${e.attendees} registered</span><button class="outline" data-revise="${e.id}">Edit</button></div>`,
         )
         .join('');
     return;
@@ -231,7 +233,7 @@ function render() {
 }
 function details(e) {
   popup(
-    `<div class="art">${poster(e)}</div><div class="date">${date(e)}</div><h3>${h(e.title)}</h3><div class="meta">${icon(5)}${h(e.location)}</div><p>${h(e.description)}</p><p>${h(e.clubName)} ${e.odEligible ? ' · OD eligible' : ''}</p><button class="primary" data-register="${e.id}">${e.registered ? 'Cancel registration' : 'Register'}</button>`,
+    `<div class="art">${poster(e)}</div><div class="date">${date(e)}</div><h3>${h(e.title)}</h3><div class="meta">${icon(5)}${h(e.location)}</div><p>${h(e.description)}</p><p>${h(e.clubName)} ${e.odEligible ? ' · OD eligible' : ''}</p>${e.cancelledAt ? '<p class="danger">This event has been cancelled.</p>' : ''}<button ${e.cancelledAt && !e.registered ? 'hidden' : ''} class="primary" data-register="${e.id}">${e.registered ? (e.cancelledAt ? 'Remove registration' : 'Cancel registration') : 'Register'}</button>`,
   );
 }
 const options = (rows) =>
@@ -282,22 +284,45 @@ async function scanFlyer(input) {
   }
 }
 
-function createEvent() {
+function createEvent(event) {
   popup(
-    `<h2>Publish event</h2><form><label>Autofill from flyer (optional)<input id="flyer" type="file" accept="image/png,image/jpeg"></label><span id="scan" role="status" class="small muted"></span><label>Club<select name="clubId" required>${options(clubs.filter(manages))}</select></label><label>Title<input name="title" required maxlength="120"></label><label>Category<select name="category">${cats
+    `<h2>${event ? 'Edit event' : 'Publish event'}</h2><form><label>Autofill from flyer (optional)<input id="flyer" type="file" accept="image/png,image/jpeg"></label><span id="scan" role="status" class="small muted"></span><label>Club<select name="clubId" required>${options(clubs.filter(manages))}</select></label><label>Title<input name="title" required maxlength="120"></label><label>Category<select name="category">${cats
       .slice(1)
       .map((c) => '<option>' + c + '</option>')
       .join(
         '',
-      )}</select></label><label>Starts in your local time<input type="datetime-local" name="startsAt" required></label><label>Venue<input name="location" maxlength="200" required></label><label>Description<textarea name="description" maxlength="4000"></textarea></label><label class="flex"><input name="odEligible" type="checkbox"> OD eligible</label><button class="primary">Publish event</button></form>`,
+      )}</select></label><label>Starts in your local time<input type="datetime-local" name="startsAt" required></label><label>Venue<input name="location" maxlength="200" required></label><label>Description<textarea name="description" maxlength="4000"></textarea></label><label class="flex"><input name="odEligible" type="checkbox"> OD eligible</label><button class="primary">${event ? 'Save changes' : 'Publish event'}</button></form>${event ? '<button class="list danger" data-cancel="' + event.id + '">Cancel event</button>' : ''}`,
   );
+  if (event) {
+    const fields = modal.querySelector('form').elements;
+    for (const key of [
+      'title',
+      'location',
+      'description',
+      'category',
+      'clubId',
+    ])
+      fields.namedItem(key).value = event[key] ?? '';
+    fields.namedItem('clubId').disabled = true;
+    fields.namedItem('odEligible').checked = event.odEligible;
+    const start = new Date(event.startsAt);
+    fields.namedItem('startsAt').value = new Date(
+      start.getTime() - start.getTimezoneOffset() * 60000,
+    )
+      .toISOString()
+      .slice(0, 16);
+  }
   $('flyer').onchange = (ev) => scanFlyer(ev.target);
   submit((d) =>
-    api('/api/events', 'POST', {
-      ...d,
-      odEligible: !!d.odEligible,
-      startsAt: new Date(d.startsAt).toISOString(),
-    }),
+    api(
+      event ? '/api/events/' + event.id : '/api/events',
+      event ? 'PATCH' : 'POST',
+      {
+        ...d,
+        odEligible: !!d.odEligible,
+        startsAt: new Date(d.startsAt).toISOString(),
+      },
+    ),
   );
 }
 function submit(save) {
@@ -364,6 +389,21 @@ document.addEventListener('click', async (ev) => {
       return draw();
     }
     if (d.edit) return editClub(club || {});
+    if (d.revise) return createEvent(events.find((e) => e.id === d.revise));
+    if (d.cancel) {
+      if (
+        !confirm(
+          'Cancel this event? This cannot be undone. Registered students will see it as cancelled.',
+        )
+      )
+        return;
+      await api('/api/events/' + d.cancel, 'DELETE');
+      modal.close();
+      await refresh();
+      render();
+      notify('Event cancelled');
+      return;
+    }
     if ('create' in d) return createEvent();
     if (d.delete && confirm('Delete this club? Its events will be kept.')) {
       await api('/clubs/' + club.id, 'DELETE');
@@ -383,8 +423,11 @@ document.addEventListener('click', async (ev) => {
         { enabled },
       );
       e[key] = enabled;
+      if (e.cancelledAt && !e.saved && !e.registered)
+        events = events.filter((row) => row.id !== e.id);
       if (d.register) {
-        if (e.attendees !== undefined) e.attendees += enabled ? 1 : -1;
+        if (!e.cancelledAt && e.attendees !== undefined)
+          e.attendees += enabled ? 1 : -1;
         modal.close();
         notify(enabled ? 'Registration confirmed' : 'Registration cancelled');
       }

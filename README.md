@@ -109,3 +109,13 @@ GET /api/hosts lists assignable hosts for admins. GET /api/milestones returns
 the signed-in user's existing OD milestones. Registration does not grant OD.
 The first save or registration links the verified college email to Student,
 creating a record with a null registration number if necessary.
+
+### Managing published events
+
+Use Dashboard → Edit to change a future event or cancel it after confirmation.
+PATCH /api/events/:id accepts title, description, location, category, startsAt
+and odEligible. The club cannot be changed. DELETE /api/events/:id marks the
+event cancelled. Only the assigned host or an administrator can perform these
+actions. Cancelled events remain visible until the scheduled start for users
+who bookmarked or registered for them. Those users can remove their entries.
+Cancellation sends no email and does not delete historical records.

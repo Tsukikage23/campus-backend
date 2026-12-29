@@ -70,6 +70,7 @@ model Club {
 }
 
 model Event {
+  cancelledAt DateTime?
   category String @default("Other")
   odEligible Boolean @default(false)
   registrations EventRegistration[]

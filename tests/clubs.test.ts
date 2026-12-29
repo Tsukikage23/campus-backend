@@ -109,6 +109,40 @@ describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with Postg
       await db.club.delete({where:{id:club.id}});
     }
   });
+  it('limits edits to managers and preserves cancellation notices for affected students', async () => {
+    const club = await db.club.create({data:{name:name+' Schedule',hostId:host}});
+    const event=await db.event.create({data:{clubId:club.id,title:'Workshop',location:'Hall',startsAt:new Date(Date.now()+86400000),flyerUrls:[]}});
+    const path='/api/events/'+event.id;
+    const read=async (who:string)=>(await (await call(who,'GET','/api/events')).json()).find((e:{id:string})=>e.id===event.id);
+    try{
+      for(const method of ['PATCH','DELETE']){
+        expect((await call(student,method,path,{title:'No'})).status).toBe(403);
+        expect((await call(other,method,path,{title:'No'})).status).toBe(404);
+      }
+      for(const body of [{clubId:club.id},{title:' '},{startsAt:'2000-01-01'},{}]){
+        expect((await call(host,'PATCH',path,body)).status).toBe(400);
+      }
+      expect((await call(host,'PATCH',path,{title:'New title'})).status).toBe(200);
+      expect((await call(admin,'PATCH',path,{location:'Studio'})).status).toBe(200);
+      expect(await read(student)).toMatchObject({title:'New title',location:'Studio'});
+      for(const action of ['save','register']){
+        expect((await call(student,'POST',path+'/'+action,{enabled:true})).status).toBe(204);
+      }
+      expect((await call(host,'DELETE',path)).status).toBe(204);
+      expect(await read(student)).toMatchObject({cancelledAt:expect.any(String),saved:true,registered:true});
+      expect(await read(other)).toBeUndefined();
+      expect((await call(admin,'PATCH',path,{title:'Too late'})).status).toBe(404);
+      for(const action of ['save','register']){
+        expect((await call(other,'POST',path+'/'+action,{enabled:true})).status).toBe(404);
+        expect((await call(student,'POST',path+'/'+action,{enabled:false})).status).toBe(204);
+      }
+      expect(await read(student)).toBeUndefined();
+    }finally{
+      await db.event.delete({where:{id:event.id}});
+      await db.student.deleteMany({where:{email:student+'@example.edu'}});
+      await db.club.delete({where:{id:club.id}});
+    }
+  });
   it('unassigns all clubs on demotion', async () => {
     await db.club.createMany({ data: [' A', ' B'].map(s => ({ name: name + s, hostId: host })) });
     expect((await call(admin, 'POST', '/admin/users/' + host + '/role', { role: 'STUDENT' })).status).toBe(204);
