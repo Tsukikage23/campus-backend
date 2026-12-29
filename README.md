@@ -160,3 +160,13 @@ red enrolled cells, both time headers and all seven days. The Vellore
 template uses fixed period times, including the separate lab boundaries.
 Check these against your semester before confirming. The registration list
 alone is not a timetable. Crop out the portal profile header before upload.
+
+### Manual timetable entry
+
+Choose Timetable → Enter slots manually and sign in as a student. Select
+theory or lab codes, or type a combination such as A2+TA2 or L1+L2.
+Add one course at a time, review the generated weekly periods, then choose
+Save and find free slots. The Vellore grid supplies the times and repeated
+meetings. Custom times can be added or edited individually. No image is
+required. GET /api/timetable/slots returns the slot catalog. PATCH
+/api/timetable/schedule with version null creates a new manual schedule.

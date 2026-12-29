@@ -59,15 +59,17 @@ async function api(url, method = 'GET', body) {
 function showTimetable() {
   if (!user) {
     main.innerHTML +=
-      '<section class="panel"><h2>Bring your schedule to Campus</h2><p>Upload a PNG or JPEG screenshot, up to 5 MiB. Only you can see it. Sign in with your @vitstudent.ac.in account when you’re ready to upload. Your guest bookmarks and registrations will move to that account.</p><button class="primary" id="uploadLogin">Upload timetable →</button></section>';
-    $('uploadLogin').onclick = () => {
+      '<section class="panel"><h2>Bring your schedule to Campus</h2><p>Enter VIT slot codes manually or upload a screenshot. Sign in with your @vitstudent.ac.in account to save your private timetable. Your guest bookmarks and registrations will move to that account.</p><div class="flex"><button class="primary" id="manualLogin">Enter slots manually</button><button class="outline" id="uploadLogin">Upload timetable</button></div></section>';
+    $('manualLogin').onclick = $('uploadLogin').onclick = (ev) => {
+      if (ev.currentTarget.id === 'manualLogin')
+        sessionStorage.setItem('manualEntry', '1');
       sessionStorage.setItem('returnTimetable', 'yes');
       location.assign('/auth/google');
     };
     return;
   }
   main.innerHTML +=
-    '<section class="panel"><h2>Your private timetable</h2><p>PNG or JPEG · Up to 5 MiB and 12 megapixels. Uploading a new image replaces the previous one.</p><form id="schedule"><label>Choose timetable<input type="file" id="image" required accept="image/png,image/jpeg"></label><div class="flex"><button class="primary">Upload timetable</button><button class="danger" type="button" id="removeSchedule" hidden>Delete</button></div></form><p id="scheduleStatus" role="status"></p><img id="scheduleImage" hidden alt="Your uploaded timetable"></section>';
+    '<section class="panel"><h2>Your private timetable</h2><p>Enter slots below or upload a PNG or JPEG (5 MiB, 12 megapixels maximum). Uploading replaces your entire schedule.</p><form id="schedule"><label>Choose timetable<input type="file" id="image" required accept="image/png,image/jpeg"></label><div class="flex"><button class="primary">Upload timetable</button><button class="danger" type="button" id="removeSchedule" hidden>Delete</button></div></form><p id="scheduleStatus" role="status"></p><img id="scheduleImage" hidden alt="Your uploaded timetable"></section>';
   const image = $('scheduleImage'),
     status = $('scheduleStatus'),
     remove = $('removeSchedule'),
@@ -80,7 +82,7 @@ function showTimetable() {
     status.textContent = '';
   };
   image.onerror = () => {
-    status.textContent = 'No timetable available.';
+    image.hidden = true;
   };
   image.src = '/api/timetable';
   form.onsubmit = async (ev) => {
@@ -90,6 +92,11 @@ function showTimetable() {
       status.textContent = 'Choose an image up to 5 MiB.';
       return;
     }
+    if (
+      !remove.hidden &&
+      !confirm('Replace your saved timetable and manual edits?')
+    )
+      return;
     status.textContent = 'Reading your timetable locally on the server…';
     planner.hidden = true;
     form.querySelector('button').disabled = remove.disabled = true;
@@ -120,7 +127,7 @@ function showTimetable() {
       await api('/api/timetable', 'DELETE');
       image.hidden = remove.hidden = true;
       image.removeAttribute('src');
-      planner.replaceChildren();
+      await loadSchedule(planner, api);
       notify('Timetable deleted');
     } catch (e) {
       error(e);

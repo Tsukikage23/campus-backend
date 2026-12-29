@@ -162,6 +162,20 @@ describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with Postg
     }finally{await db.event.delete({where:{id:e.id}})}
   });
 
+  it('creates a private timetable without an image and guards concurrent saves', async()=>{
+    const path='/api/timetable';
+    expect((await call('','GET',path+'/slots')).status).toBe(401);
+    const catalog=await (await call(student,'GET',path+'/slots')).json();
+    const body={version:null,lessons:[...catalog.L1,...catalog.L2],window:{start:'08:00',end:'19:00',minimum:30}};
+    try {
+      expect((await call(student,'PATCH',path+'/schedule',body)).status).toBe(204);
+      expect((await call(student,'PATCH',path+'/schedule',body)).status).toBe(409);
+      expect((await call(student,'GET',path)).status).toBe(404);
+      const saved=await (await call(student,'GET',path+'/schedule')).json();
+      expect(saved.slots[0].start).toBe('09:40');
+      expect(saved.lessons).toEqual(body.lessons);
+    } finally { await call(student,'DELETE',path); }
+  });
   it('restricts timetable images to their student owner',async()=>{
     const path='/api/timetable';
     expect((await call('','GET',path)).status).toBe(401);

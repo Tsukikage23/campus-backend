@@ -1,23 +1,28 @@
 import { Router, raw } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import {
+  days,
   defaults,
   freeSlots,
   readSchedule,
   review,
   type Lesson,
 } from '../services/schedule.js';
+import { slotCatalog } from '../services/vtop.js';
 import sharp from 'sharp';
 import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
 import { prisma } from '../lib/prisma.js';
 
 export const timetable = Router();
 timetable.use(requireAuth, requireRole('STUDENT'));
+timetable.get('/slots', (_req, res) => {
+  res.json(slotCatalog(days));
+});
 timetable.get('/', async (req, res) => {
   const data = await prisma.timetable.findUnique({
     where: { userId: req.user!.id },
   });
-  if (!data) {
+  if (!data?.image) {
     res.sendStatus(404);
     return;
   }
@@ -114,6 +119,24 @@ timetable.get('/schedule', async (req, res) => {
 timetable.patch('/schedule', async (req, res) => {
   const schedule = review(req.body);
   const version = req.body?.version;
+  if (schedule && version === null) {
+    if (!schedule.lessons.length) {
+      res.status(400).json({ error: 'Add at least one class.' });
+      return;
+    }
+    const result = await prisma.timetable.createMany({
+      data: [{ userId: req.user!.id, schedule }],
+      skipDuplicates: true,
+    });
+    if (!result.count) {
+      res
+        .status(409)
+        .json({ error: 'A timetable already exists. Refresh before editing.' });
+      return;
+    }
+    res.sendStatus(204);
+    return;
+  }
   if (
     !schedule ||
     typeof version !== 'string' ||
@@ -143,7 +166,7 @@ timetable.post(
   async (req, res) => {
     const userId = req.user!.id;
     const record = await prisma.timetable.findUnique({ where: { userId } });
-    if (!record || record.schedule !== null) {
+    if (!record?.image || record.schedule !== null) {
       res.status(409).json({ error: 'Refresh to load the current timetable.' });
       return;
     }
@@ -153,11 +176,9 @@ timetable.post(
       data: { schedule: { lessons, window: defaults, confirmed: false } },
     });
     if (!result.count) {
-      res
-        .status(409)
-        .json({
-          error: 'Timetable changed while reading. Refresh to continue.',
-        });
+      res.status(409).json({
+        error: 'Timetable changed while reading. Refresh to continue.',
+      });
       return;
     }
     res.sendStatus(204);

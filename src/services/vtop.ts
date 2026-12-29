@@ -126,3 +126,32 @@ export async function vtopGrid(image: Buffer, days: string[]) {
     },
   };
 }
+
+// Columns correspond to the Vellore weekly grid, including blank periods.
+// Some weekend codes recur on both days. Keep the day visible in the picker.
+const theory = [
+  'A1 F1 D1 TB1 TG1 _ _ A2 F2 D2 TB2 TG2 _ V3',
+  'B1 G1 E1 TC1 TAA1 _ _ B2 G2 E2 TC2 TAA2 _ V4',
+  'C1 A1 F1 V1 V2 _ _ C2 A2 F2 TD2 TBB2 _ V5',
+  'D1 B1 G1 TE1 TCC1 _ _ D2 B2 G2 TE2 TCC2 _ V6',
+  'E1 C1 TA1 TF1 TD1 _ _ E2 C2 TA2 TF2 TDD2 _ V7',
+  'V8 X11 X12 Y11 Y12 _ _ X21 Z21 Y21 W21 W22 _ V9',
+  'V10 Y11 Y12 X11 X12 _ _ Y21 Z21 X21 W21 W22 _ V11',
+];
+export function slotCatalog(days: string[]) {
+  const catalog: Record<string, Lesson[]> = {};
+  function add(code: string, day: string, period: string) {
+    if (code === '_' || period === '_') return;
+    const [start, end] = period.split('-');
+    (catalog[code] ??= []).push({ day, start: start!, end: end!, label: code });
+  }
+  days.forEach((day, i) => {
+    theory[i]!.split(' ').forEach((code, j) => add(code, day, periods[0]![j]!));
+    const first = i < 5 ? 1 + i * 6 : 71 + (i - 5) * 12;
+    for (let j = 0; j < 6; j++) {
+      add('L' + (first + j), day, periods[1]![j]!);
+      add('L' + (first + (i < 5 ? 30 : 6) + j), day, periods[1]![j + 7]!);
+    }
+  });
+  return catalog;
+}

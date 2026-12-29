@@ -135,3 +135,31 @@ it('uses highlighted Vellore cells and separate lab timings even without OCR lab
     { day: 'Tue', start: '14:00', end: '14:50' },
   ]);
 });
+
+it('expands recurring Vellore theory and paired lab slots', async () => {
+  const { slotCatalog } = await import('../src/services/vtop.js');
+  const catalog = slotCatalog([
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ]);
+  expect(catalog.A2).toMatchObject([
+    { day: 'Mon', start: '14:00' },
+    { day: 'Wed', start: '15:00' },
+  ]);
+  expect(catalog.TA2).toMatchObject([{ day: 'Fri', start: '16:00' }]);
+  expect(catalog.L1).toMatchObject([
+    { day: 'Mon', start: '08:00', end: '08:50' },
+  ]);
+  expect(catalog.L2).toMatchObject([
+    { day: 'Mon', start: '08:51', end: '09:40' },
+  ]);
+  expect(catalog.L94).toMatchObject([
+    { day: 'Sun', start: '18:31', end: '19:20' },
+  ]);
+  expect(catalog.L61).toBeUndefined();
+});
