@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     disconnect: vi.fn<() => void>(),
   },
   prisma: {
+    $transaction: vi.fn(),
     $connect: vi.fn<() => Promise<void>>(),
     $disconnect: vi.fn<() => Promise<void>>(),
     $queryRaw: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -120,6 +121,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.prisma.$transaction.mockImplementation(fn => fn(mocks.prisma));
   mocks.redis.get.mockResolvedValue(null);
   mocks.redis.getdel.mockResolvedValue(null);
   mocks.redis.del.mockResolvedValue(1);

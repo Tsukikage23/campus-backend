@@ -39,8 +39,15 @@ management.post('/admin/users/:id/role', requireAuth, requireRole('ADMIN'), asyn
     res.status(400).json({ error: 'Expected user UUID and STUDENT or HOST role' });
     return;
   }
-  const { count } = await prisma.user.updateMany({
-    where: { id: req.params.id, role: { not: 'ADMIN' } }, data: { role },
+  const id = req.params.id;
+  const { count } = await prisma.$transaction(async tx => {
+    const result = await tx.user.updateMany({
+      where: { id, role: { not: 'ADMIN' } }, data: { role },
+    });
+    if (result.count && role === 'STUDENT') {
+      await tx.club.updateMany({ where: { hostId: id }, data: { hostId: null } });
+    }
+    return result;
   });
   if (!count) res.status(404).json({ error: 'No eligible user found' });
   else res.status(204).end();

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { isIP } from 'node:net';
+import { clubs } from './routes/clubs.js';
 import { management } from './routes/management.js';
 import cors from 'cors';
 import express from 'express';
@@ -85,14 +86,14 @@ app.use(cors({
     callback(null, origin !== undefined && frontendOrigins.has(origin));
   },
   credentials: true,
-  methods: ['GET', 'HEAD', 'POST', 'OPTIONS'],
+  methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type'],
   optionsSuccessStatus: 204,
 }));
 app.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
   const origin = req.get('origin');
-  if (req.method === 'POST' && origin !== undefined && !frontendOrigins.has(origin)) {
+  if (['POST', 'PATCH', 'DELETE'].includes(req.method) && origin !== undefined && !frontendOrigins.has(origin)) {
     res.status(403).json({ error: 'Untrusted origin' });
     return;
   }
@@ -100,6 +101,7 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '100kb' }));
 app.use(management);
+app.use('/clubs', clubs);
 
 app.get('/health', (_request, response) => {
   response.json({ status: 'ok' });

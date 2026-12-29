@@ -1,0 +1,90 @@
+import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+
+vi.mock('../src/lib/redis.js', () => ({ redis: {} }));
+vi.mock('../src/services/auth.service.js', () => ({
+  SESSION_COOKIE_NAME: 'test',
+  getUserFromSession: async (id: string) => db.user.findUnique({ where: { id } }),
+}));
+
+let db: PrismaClient;
+let server: Server;
+let base: string;
+const admin = randomUUID(), host = randomUUID(), other = randomUUID(), student = randomUUID();
+const name = 'Robotics ' + randomUUID();
+const eventId = randomUUID();
+const users = [admin, host, other, student];
+
+describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with PostgreSQL', () => {
+  beforeAll(async () => {
+    process.env.DATABASE_URL = process.env.CLUB_TEST_DATABASE_URL!;
+    process.env.FRONTEND_ORIGIN = 'http://localhost:3000';
+    db = (await import('../src/lib/prisma.js')).prisma;
+    await db.user.createMany({ data: users.map(id => ({
+      id, name: id, email: id + '@example.edu', googleId: id,
+      role: id === admin ? 'ADMIN' : id === student ? 'STUDENT' : 'HOST',
+    })) });
+    const { app } = await import('../src/app.js');
+    server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing port');
+    base = 'http://127.0.0.1:' + address.port;
+  });
+
+  afterAll(async () => {
+    server?.close();
+    if (!db) return;
+    await db.event.deleteMany({ where: { id: eventId } });
+    await db.club.deleteMany({ where: { name: { startsWith: name } } });
+    await db.user.deleteMany({ where: { id: { in: users } } });
+    await db.$disconnect();
+  });
+
+  function call(user: string, method = 'GET', path = '/clubs', body?: object, origin = 'http://localhost:3000') {
+    return fetch(base + path, { method, headers: {
+      cookie: 'test=' + user, 'Content-Type': 'application/json', origin,
+    }, body: JSON.stringify(body) });
+  }
+
+  it('validates permissions, assignments and inputs', async () => {
+    expect((await call('')).status).toBe(401);
+    expect((await call(host, 'POST', '/clubs', { name })).status).toBe(403);
+    expect((await call(admin, 'POST', '/clubs', { name: '  ' })).status).toBe(400);
+    expect((await call(admin, 'POST', '/clubs', { name, hostId: student })).status).toBe(422);
+    expect((await call(student, 'GET', '/clubs/bad')).status).toBe(400);
+    expect((await call(student, 'GET', '/clubs?limit=101')).status).toBe(400);
+  });
+
+  it('supports the club lifecycle and retains linked events', async () => {
+    const created = await call(admin, 'POST', '/clubs', { name, hostId: host });
+    expect(created.status).toBe(201);
+    const { club } = await created.json();
+    const path = '/clubs/' + club.id;
+    expect((await call(admin, 'POST', '/clubs', { name })).status).toBe(409);
+    expect((await call(student, 'GET', path)).status).toBe(200);
+    const result = await call(student, 'GET', '/clubs?q=' + encodeURIComponent(name.toLowerCase()));
+    expect((await result.json()).clubs).toEqual([club]);
+    expect((await call(student, 'PATCH', path, { name })).status).toBe(403);
+    expect((await call(other, 'PATCH', path, { name })).status).toBe(404);
+    expect((await call(host, 'PATCH', path, { hostId: other })).status).toBe(403);
+    expect((await call(host, 'PATCH', path, { description: 'Robots' })).status).toBe(200);
+    expect((await call(host, 'DELETE', path)).status).toBe(403);
+    expect((await call(admin, 'DELETE', path, undefined, 'https://other.example')).status).toBe(403);
+    expect((await call(admin, 'PATCH', path, { hostId: other })).status).toBe(200);
+    expect((await call(host, 'PATCH', path, { name })).status).toBe(404);
+    await db.event.create({ data: { id: eventId, title: name, startsAt: new Date(), clubId: club.id, flyerUrls: [] } });
+    expect((await call(admin, 'DELETE', path)).status).toBe(204);
+    expect((await db.event.findUniqueOrThrow({ where: { id: eventId } })).clubId).toBeNull();
+    expect((await call(student, 'GET', path)).status).toBe(404);
+  });
+
+  it('unassigns all clubs on demotion', async () => {
+    await db.club.createMany({ data: [' A', ' B'].map(s => ({ name: name + s, hostId: host })) });
+    expect((await call(admin, 'POST', '/admin/users/' + host + '/role', { role: 'STUDENT' })).status).toBe(204);
+    expect(await db.club.count({ where: { hostId: host } })).toBe(0);
+  });
+});

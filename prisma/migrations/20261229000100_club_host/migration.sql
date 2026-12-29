@@ -1,0 +1,4 @@
+ALTER TABLE "Club" ADD COLUMN "hostId" UUID;
+CREATE INDEX "Club_hostId_idx" ON "Club"("hostId");
+ALTER TABLE "Club" ADD CONSTRAINT "Club_hostId_fkey"
+  FOREIGN KEY ("hostId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;

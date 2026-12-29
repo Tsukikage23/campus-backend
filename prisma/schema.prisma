@@ -14,6 +14,7 @@ enum UserRole {
 }
 
 model User {
+  managedClubs   Club[]
   id             String   @id @default(uuid()) @db.Uuid
   googleId       String   @unique
   email          String   @unique
@@ -55,12 +56,16 @@ model StudentCourse {
 }
 
 model Club {
+  hostId      String?  @db.Uuid
+  host        User?    @relation(fields: [hostId], references: [id], onDelete: SetNull)
   id          String   @id @default(uuid()) @db.Uuid
   name        String   @unique
   description String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   events      Event[]
+
+  @@index([hostId])
 }
 
 model Event {

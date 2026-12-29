@@ -60,3 +60,28 @@ URL-based jobs before deploying the new upload format.
 Run npm test for HTTP and OCR tests. With redis-server on PATH use
 `TEST_REDIS_PORT=49738 npm test` on a free local port for the queue test.
 The suite uses mocks for Google and Prisma.
+
+## Club management
+
+Apply the club migration with `npm run prisma:deploy` and regenerate the Prisma
+client with `npm run prisma:generate`. Existing clubs start without a host.
+
+| Request | Access | Behavior |
+| --- | --- | --- |
+| GET /clubs?q=robot&limit=20&offset=0 | Signed in | Search names case-insensitively, sorted by name. Returns clubs and hasMore. Limit 1–100. |
+| GET /clubs/:id | Signed in | Return one club by UUID. |
+| POST /clubs | Admin | Create a club. Returns 201 and a Location header. |
+| PATCH /clubs/:id | Admin or assigned host | Edit the supplied fields only. Only admins can change hostId. |
+| DELETE /clubs/:id | Admin | Remove a club and detach its events. Returns 204. |
+
+Send JSON such as `{"name":"Robotics","description":"Weekly builds"}`.
+Names are trimmed, case-sensitive unique and limited to 120 characters.
+Descriptions may be null or up to 2,000 characters. Assign an existing HOST
+using their user UUID in hostId. Send null to unassign. A host may manage
+multiple clubs. Demotion to STUDENT clears all assignments in the same
+transaction. A host editing a club outside their assignment receives 404.
+Duplicate names return 409 and ineligible host assignments return 422.
+
+For integration tests set CLUB_TEST_DATABASE_URL to a dedicated migrated
+PostgreSQL test database and run npm test. The club tests substitute the
+session lookup and exercise HTTP routes against real database records.
