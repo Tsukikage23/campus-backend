@@ -26,8 +26,9 @@ model User {
 }
 
 model Student {
+  registrations EventRegistration[]
   id             String              @id @default(uuid()) @db.Uuid
-  registrationNo String              @unique
+  registrationNo String?             @unique
   name           String
   email          String              @unique
   department     String?
@@ -69,6 +70,9 @@ model Club {
 }
 
 model Event {
+  category String @default("Other")
+  odEligible Boolean @default(false)
+  registrations EventRegistration[]
   id          String              @id @default(uuid()) @db.Uuid
   title       String
   description String?
@@ -113,5 +117,15 @@ model ODMilestone {
   event       Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
 
   @@index([studentId, completed])
+  @@index([eventId])
+}
+
+model EventRegistration {
+  studentId String @db.Uuid
+  eventId String @db.Uuid
+  registeredAt DateTime @default(now())
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@id([studentId, eventId])
   @@index([eventId])
 }

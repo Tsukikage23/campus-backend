@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Campus</title>
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <button id="brand" data-page="Explore">
+          <svg width="36" height="36" viewBox="0 0 40 40">
+            <rect width="40" height="40" rx="13" fill="#5245e5" />
+            <path
+              fill="white"
+              d="M5 17L20 9 35 17 20 25ZM11 23L20 28 29 23V28Q20 35 11 28Z"
+            /></svg
+          >Campus
+        </button>
+        <div class="tabs" id="tabs"></div>
+        <div class="flex">
+          <button id="theme" aria-label="Toggle dark mode"></button
+          ><button id="account" class="avatar" hidden></button>
+        </div>
+      </nav>
+    </header>
+    <main id="main">Loading campus…</main>
+    <dialog id="modal"></dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

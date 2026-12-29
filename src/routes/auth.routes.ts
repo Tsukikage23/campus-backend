@@ -34,6 +34,10 @@ authRouter.get('/google/callback', googleCallbackRateLimiter, async (request, re
     maxAge: result.maxAge,
     path: '/',
   });
+  if (request.accepts(['json', 'html']) === 'html') {
+    response.redirect(303, '/');
+    return;
+  }
   response.json({ user: result.user });
 });
 

@@ -82,6 +82,33 @@ describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with Postg
     expect((await call(student, 'GET', path)).status).toBe(404);
   });
 
+  it('serves the frontend and persists per-user event actions', async () => {
+    expect(await (await call('', 'GET', '/')).text()).toContain('/app.js');
+    const club = await db.club.create({data:{name:name+' Events',hostId:host}});
+    const data = {clubId:club.id,title:'Workshop',description:'',category:'Tech',location:'Hall',startsAt:new Date(Date.now()+86400000).toISOString(),odEligible:true};
+    expect((await call(other,'POST','/api/events',data)).status).toBe(403);
+    expect((await call(student,'POST','/api/events',data)).status).toBe(403);
+    const result=await call(host,'POST','/api/events',data);
+    expect(result.status).toBe(201);
+    const {id}=await result.json();
+    const read=async (who:string)=>(await (await call(who,'GET','/api/events')).json()).find((e:{id:string})=>e.id===id);
+    try {
+      for(const enabled of [true,true,false]){
+        for(const action of ['save','register']){
+          expect((await call(student,'POST','/api/events/'+id+'/'+action,{enabled})).status).toBe(204);
+        }
+        expect(await read(student)).toMatchObject({saved:enabled,registered:enabled});
+        expect(await read(host)).toMatchObject({saved:false,registered:false,attendees:Number(enabled)});
+        expect(await read(student)).not.toHaveProperty('attendees');
+      }
+      expect((await call(student,'GET','/api/hosts')).status).toBe(403);
+      expect(await (await call(student,'GET','/api/milestones')).json()).toEqual([]);
+    }finally{
+      await db.event.delete({where:{id}});
+      await db.student.deleteMany({where:{email:student+'@example.edu'}});
+      await db.club.delete({where:{id:club.id}});
+    }
+  });
   it('unassigns all clubs on demotion', async () => {
     await db.club.createMany({ data: [' A', ' B'].map(s => ({ name: name + s, hostId: host })) });
     expect((await call(admin, 'POST', '/admin/users/' + host + '/role', { role: 'STUDENT' })).status).toBe(204);

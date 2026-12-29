@@ -1,5 +1,7 @@
 import 'dotenv/config';
 import { isIP } from 'node:net';
+import { resolve } from 'node:path';
+import { events } from './routes/events.js';
 import { clubs } from './routes/clubs.js';
 import { management } from './routes/management.js';
 import cors from 'cors';
@@ -100,6 +102,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '100kb' }));
+app.use(express.static(resolve(__dirname, '../public'), { redirect: false }));
+app.use('/api', events);
 app.use(management);
 app.use('/clubs', clubs);
 

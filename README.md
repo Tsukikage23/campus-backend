@@ -85,3 +85,27 @@ Duplicate names return 409 and ineligible host assignments return 422.
 For integration tests set CLUB_TEST_DATABASE_URL to a dedicated migrated
 PostgreSQL test database and run npm test. The club tests substitute the
 session lookup and exercise HTTP routes against real database records.
+
+## Campus web app
+
+Express serves the frontend from public/ at the same origin as the API.
+Keep public/ alongside dist/ when deploying. No separate frontend server is
+needed. Start PostgreSQL and Redis, configure .env, run npm ci, npm run
+prisma:generate, npm run prisma:deploy and npm run build, then npm start.
+For local use open http://localhost:3000 and set FRONTEND_ORIGIN to that
+origin. Register http://localhost:3000/auth/google/callback with Google and
+set GOOGLE_CALLBACK_URL accordingly. Use HTTPS in production.
+
+The appearance button follows the system preference until overridden locally.
+Authenticated users can search upcoming events, save them and register.
+The Dashboard lets admins and assigned hosts publish events and see counts.
+Optional flyer OCR suggests text only. Verify dates and times manually.
+The API stores times in UTC and the browser displays them in local time.
+
+GET /api/events returns upcoming events with personal bookmark and registration
+flags. POST /api/events publishes to a managed club. POST /api/events/:id/save
+and /register (under the same event path) take {"enabled":true} or false.
+GET /api/hosts lists assignable hosts for admins. GET /api/milestones returns
+the signed-in user's existing OD milestones. Registration does not grant OD.
+The first save or registration links the verified college email to Student,
+creating a record with a null registration number if necessary.
