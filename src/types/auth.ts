@@ -4,6 +4,7 @@ export type AuthenticatedUser = Pick<User, 'id' | 'name' | 'email' | 'profilePic
 
 export type SessionData = {
   userId: string;
+  verifiedStudentEmail?: string;
 };
 
 export type Role = UserRole;

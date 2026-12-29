@@ -1,9 +1,26 @@
 import { Router, type RequestHandler } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import { rateLimit } from 'express-rate-limit';
+import { guestKey } from '../services/guest.js';
+import {
+  optionalAuth,
+  requireAuth,
+  requireRole,
+} from '../middleware/auth.middleware.js';
 
 export const events = Router();
-events.use(requireAuth);
+const guestLimit = rateLimit({
+  windowMs: 60000,
+  limit: 40,
+  skip: (req) => !!req.user,
+});
+events.use((req, res, next) => {
+  const open =
+    (req.path === '/events' && req.method === 'GET') ||
+    (req.method === 'POST' &&
+      /^\/events\/[^/]+\/(save|register)$/.test(req.path));
+  return open ? optionalAuth(req, res, next) : requireAuth(req, res, next);
+});
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const fail = (statusCode: number, message: string): never => {
   throw Object.assign(new Error(message), { statusCode });
@@ -36,6 +53,42 @@ events.get('/milestones', async (req, res) => {
 });
 
 events.get('/events', async (req, res) => {
+  if (!req.user) {
+    const guestId = guestKey(req, res)!;
+    const rows = await prisma.event.findMany({
+      where: {
+        startsAt: { gt: new Date() },
+        OR: [{ cancelledAt: null }, { guestEntries: { some: { guestId } } }],
+      },
+      orderBy: { startsAt: 'asc' },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        location: true,
+        startsAt: true,
+        endsAt: true,
+        category: true,
+        odEligible: true,
+        cancelledAt: true,
+        club: { select: { name: true } },
+        guestEntries: {
+          where: { guestId },
+          select: { registered: true, saved: true },
+        },
+      },
+    });
+    res.json(
+      rows.map(({ club, guestEntries, ...e }) => ({
+        ...e,
+        clubName: club?.name,
+        saved: false,
+        registered: false,
+        ...guestEntries[0],
+      })),
+    );
+    return;
+  }
   const user = req.user!;
   const mine = {
     where: { student: { email: user.email } },
@@ -55,7 +108,12 @@ events.get('/events', async (req, res) => {
       club: { select: { name: true, hostId: true } },
       registrations: mine,
       savedBy: mine,
-      _count: { select: { registrations: true } },
+      _count: {
+        select: {
+          registrations: true,
+          guestEntries: { where: { registered: true } },
+        },
+      },
     },
   });
   res.json(
@@ -67,7 +125,7 @@ events.get('/events', async (req, res) => {
       attendees:
         user.role === 'ADMIN' ||
         (user.role === 'HOST' && club?.hostId === user.id)
-          ? _count.registrations
+          ? _count.registrations + _count.guestEntries
           : undefined,
     })),
   );
@@ -182,16 +240,17 @@ const manageEvent: RequestHandler = async (req, res) => {
 events.patch('/events/:id', requireRole('HOST', 'ADMIN'), manageEvent);
 events.delete('/events/:id', requireRole('HOST', 'ADMIN'), manageEvent);
 
-events.post('/events/:id/:action', async (req, res) => {
+events.post('/events/:id/:action', guestLimit, async (req, res) => {
   const { id: eventId, action } = req.params;
   const enabled = req.body?.enabled;
   if (
+    typeof eventId !== "string" || typeof action !== "string" ||
     !uuid.test(eventId) ||
     !['save', 'register'].includes(action) ||
     typeof enabled !== 'boolean'
   )
     return fail(400, 'Invalid event action');
-  const { email, name } = req.user!;
+  const user = req.user;
   await prisma.$transaction(async (tx) => {
     // Hold a shared row lock until the action commits so cancellation cannot race a new registration.
     const [event] = await tx.$queryRaw<
@@ -203,6 +262,23 @@ events.post('/events/:id/:action', async (req, res) => {
       (enabled && event.cancelledAt)
     )
       return fail(404, 'Event unavailable');
+    if (!user) {
+      const guestId = guestKey(req, res)!;
+      const change =
+        action === 'register' ? { registered: enabled } : { saved: enabled };
+      const key = { guestId, eventId };
+      await tx.guestEntry.upsert({
+        where: { guestId_eventId: key },
+        create: { ...key, ...change },
+        update: change,
+      });
+      if (!enabled)
+        await tx.guestEntry.deleteMany({
+          where: { ...key, registered: false, saved: false },
+        });
+      return;
+    }
+    const { email, name } = user;
     // The verified college email links sign-ins to pre-existing student records.
     const student = await tx.student.upsert({
       where: { email },

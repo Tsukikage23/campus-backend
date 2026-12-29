@@ -14,6 +14,7 @@ enum UserRole {
 }
 
 model User {
+  timetable Timetable?
   managedClubs   Club[]
   id             String   @id @default(uuid()) @db.Uuid
   googleId       String   @unique
@@ -70,6 +71,7 @@ model Club {
 }
 
 model Event {
+  guestEntries GuestEntry[]
   cancelledAt DateTime?
   category String @default("Other")
   odEligible Boolean @default(false)
@@ -128,5 +130,22 @@ model EventRegistration {
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
   @@id([studentId, eventId])
+  @@index([eventId])
+}
+
+model Timetable {
+  userId String @id @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  image Bytes
+  updatedAt DateTime @updatedAt
+}
+
+model GuestEntry {
+  guestId String
+  eventId String @db.Uuid
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registered Boolean @default(false)
+  saved Boolean @default(false)
+  @@id([guestId,eventId])
   @@index([eventId])
 }

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { isIP } from 'node:net';
 import { resolve } from 'node:path';
+import { timetable } from './routes/timetable.js';
 import { events } from './routes/events.js';
 import { clubs } from './routes/clubs.js';
 import { management } from './routes/management.js';
@@ -103,6 +104,7 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(resolve(__dirname, '../public'), { redirect: false }));
+app.use('/api/timetable', timetable);
 app.use('/api', events);
 app.use(management);
 app.use('/clubs', clubs);

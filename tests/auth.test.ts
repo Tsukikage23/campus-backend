@@ -56,7 +56,7 @@ process.env.SESSION_MAX_AGE = '60000';
 process.env.GOOGLE_CLIENT_ID = 'test-google-client-id';
 process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret';
 process.env.GOOGLE_CALLBACK_URL = 'http://localhost:3000/auth/google/callback';
-process.env.COLLEGE_EMAIL_DOMAIN = 'example.edu';
+process.env.COLLEGE_EMAIL_DOMAIN = 'vitstudent.ac.in';
 process.env.FRONTEND_ORIGIN = 'http://localhost:3000';
 process.env.TRUSTED_PROXY_IPS = '';
 
@@ -75,7 +75,7 @@ const user = {
   id: 'user-123',
   googleId: 'google-user-123',
   name: 'Test Student',
-  email: 'student@example.edu',
+  email: 'student@vitstudent.ac.in',
   profilePicture: null,
   role: 'STUDENT',
   createdAt: new Date('2025-01-01T00:00:00.000Z'),
@@ -294,7 +294,7 @@ describe('GET /auth/me', () => {
   });
 
   it('returns the authenticated user for a valid session', async () => {
-    mocks.redis.get.mockResolvedValueOnce(JSON.stringify({ userId: user.id }));
+    mocks.redis.get.mockResolvedValueOnce(JSON.stringify({ userId: user.id, verifiedStudentEmail: user.email }));
     const response = await get('/auth/me', sessionId);
 
     expect(response.status).toBe(200);
@@ -353,6 +353,52 @@ describe('Google OAuth callback state', () => {
   });
 });
 
+describe('VIT student sign-in', () => {
+  const callback = '/auth/google/callback?code=test&state=test';
+  function identity(email: string, hd?: string, verified = true) {
+    mocks.redis.getdel.mockResolvedValueOnce('1');
+    mocks.oauthClient.getToken.mockResolvedValueOnce({ tokens: { id_token: 'test' } });
+    mocks.oauthClient.verifyIdToken.mockResolvedValueOnce({
+      getPayload: () => ({ sub: user.googleId, name: user.name, email, hd, email_verified: verified }),
+    });
+  }
+  it('creates a student session for a verified VIT identity', async () => {
+    identity(user.email.toUpperCase(), 'vitstudent.ac.in');
+    mocks.prisma.user.upsert.mockResolvedValueOnce(user);
+    expect((await get(callback)).status).toBe(200);
+    expect(mocks.redis.set).toHaveBeenCalledWith(expect.any(String),
+      JSON.stringify({ userId: user.id, verifiedStudentEmail: user.email }), 'PX', 60000);
+  });
+  it.each([
+    ['student@gmail.com', 'gmail.com', true],
+    ['a@vitstudent.ac.in.other.org', 'vitstudent.ac.in', true],
+    [user.email, undefined, true],
+    [user.email, 'other.edu', true],
+    [user.email, 'vitstudent.ac.in', false],
+  ] as const)('rejects %s with domain %s and verified=%s', async (email, hd, verified) => {
+    identity(email, hd, verified);
+    expect((await get(callback)).status).toBe(403);
+    expect(mocks.prisma.user.upsert).not.toHaveBeenCalled();
+    expect(mocks.redis.set).not.toHaveBeenCalled();
+  });
+  it('does not provision a new account for an unmanaged identity', async () => {
+    mocks.prisma.user.findUnique.mockResolvedValueOnce(null);
+    identity(user.email);
+    expect((await get(callback)).status).toBe(403);
+  });
+  it('keeps the existing host rule', async () => {
+    const host = { ...user, role: 'HOST' };
+    mocks.prisma.user.findUnique.mockResolvedValueOnce(host);
+    mocks.prisma.user.upsert.mockResolvedValueOnce(host);
+    identity(user.email);
+    expect((await get(callback)).status).toBe(200);
+  });
+  it('requires a fresh student sign-in for legacy sessions', async () => {
+    mocks.redis.get.mockResolvedValueOnce(JSON.stringify({ userId: user.id }));
+    expect((await get('/auth/me', sessionId)).status).toBe(401);
+  });
+});
+
 describe('requireRole', () => {
   it.each(roleValues)('allows a %s user for the matching role', (role) => {
     const request = {
@@ -390,7 +436,7 @@ describe('requireRole', () => {
 describe('management access', () => {
   const path = '/admin/users/11111111-1111-4111-8111-111111111111/role';
   function login(role: string) {
-    mocks.redis.get.mockResolvedValue(JSON.stringify({ userId: user.id }));
+    mocks.redis.get.mockResolvedValue(JSON.stringify({ userId: user.id, verifiedStudentEmail: user.email }));
     mocks.prisma.user.findUnique.mockResolvedValue({ ...user, role });
   }
   const post = (route: string, body: string | Buffer, type = 'application/json', origin = 'http://localhost:3000') =>

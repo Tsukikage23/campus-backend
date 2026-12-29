@@ -1,7 +1,7 @@
 import { Router, type ErrorRequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.middleware.js';
 
 export const clubs = Router();
 const admin = requireRole('ADMIN');
@@ -11,7 +11,7 @@ const fail = (statusCode: number, message: string): never => {
   throw Object.assign(new Error(message), { statusCode });
 };
 
-clubs.use(requireAuth);
+clubs.use((req,res,next)=>['GET','HEAD'].includes(req.method)?optionalAuth(req,res,next):requireAuth(req,res,next));
 clubs.param('id', (_req, _res, next, id) => {
   if (!uuid.test(id)) fail(400, 'Invalid club ID');
   next();
@@ -63,13 +63,13 @@ clubs.get('/', async (req, res) => {
   const term = q.trim().replace(/[\\%_]/g, '\\$&');
   const rows = await prisma.club.findMany({
     where: { name: { contains: term, mode: 'insensitive' } },
-    select: fields, orderBy: { name: 'asc' }, take: Number(limit) + 1, skip: Number(offset),
+    select: {...fields,hostId:!!req.user}, orderBy: { name: 'asc' }, take: Number(limit) + 1, skip: Number(offset),
   });
   res.json({ clubs: rows.slice(0, Number(limit)), hasMore: rows.length > Number(limit) });
 });
 
 clubs.get('/:id', async (req, res) => {
-  const club = await prisma.club.findUniqueOrThrow({ where: { id: req.params.id }, select: fields });
+  const club = await prisma.club.findUniqueOrThrow({ where: { id: req.params.id }, select: {...fields,hostId:!!req.user} });
   res.json({ club });
 });
 

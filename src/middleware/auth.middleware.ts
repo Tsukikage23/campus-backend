@@ -37,6 +37,12 @@ export const requireAuth = async (request: Request, _response: Response, next: N
   }
 };
 
+export const optionalAuth = async (req: Request, _res: Response, next: NextFunction) => {
+  const id = getCookie(req, SESSION_COOKIE_NAME);
+  if (id) req.user = (await getUserFromSession(id)) ?? undefined;
+  next();
+};
+
 export const requireRole = (...roles: Role[]) => (request: Request, _response: Response, next: NextFunction) => {
   if (!request.user) {
     next(Object.assign(new Error('Authentication required'), { statusCode: 401 }));

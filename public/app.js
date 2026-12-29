@@ -12,9 +12,9 @@ let user,
   page = 'Explore',
   category = 0,
   timer;
-const admin = () => user.role === 'ADMIN';
+const admin = () => user?.role === 'ADMIN';
 const manages = (c) =>
-  admin() || (user.role === 'HOST' && c.hostId === user.id);
+  admin() || (user?.role === 'HOST' && c.hostId === user.id);
 function paint() {
   const dark = document.documentElement.dataset.theme === 'dark';
   theme.textContent = dark ? '☀' : '☾';
@@ -55,22 +55,68 @@ async function api(url, method = 'GET', body) {
   if (!r.ok) throw Error(d.message || d.error || 'Request failed');
   return d;
 }
-function login() {
-  main.innerHTML =
-    '<section class="signin"><div class="flex">' +
-    ['Design Lab', 'Live Music', 'Tennis Open']
-      .map(
-        (title, i) =>
-          '<div class="art">' +
-          poster({
-            title,
-            category: ['Workshops', 'Music', 'Sports'][i],
-            startsAt: new Date(),
-          }) +
-          '</div>',
-      )
-      .join('') +
-    '</div><h1>Find your people on campus.</h1><p>Discover events, follow club activities and track your OD milestones.</p><a class="primary" href="/auth/google">Continue with Google →</a><p class="small">Sign in with your college email.</p></section>';
+function showTimetable() {
+  if (!user) {
+    main.innerHTML +=
+      '<section class="panel"><h2>Bring your schedule to Campus</h2><p>Upload a PNG or JPEG screenshot, up to 5 MiB. Only you can see it. Sign in with your @vitstudent.ac.in account when you’re ready to upload. Your guest bookmarks and registrations will move to that account.</p><button class="primary" id="uploadLogin">Upload timetable →</button></section>';
+    $('uploadLogin').onclick = () => {
+      sessionStorage.setItem('returnTimetable', 'yes');
+      location.assign('/auth/google');
+    };
+    return;
+  }
+  main.innerHTML +=
+    '<section class="panel"><h2>Your private timetable</h2><p>PNG or JPEG · Up to 5 MiB and 12 megapixels. Uploading a new image replaces the previous one.</p><form id="schedule"><label>Choose timetable<input type="file" id="image" required accept="image/png,image/jpeg"></label><div class="flex"><button class="primary">Upload timetable</button><button class="danger" type="button" id="removeSchedule" hidden>Delete</button></div></form><p id="scheduleStatus" role="status"></p><img id="scheduleImage" hidden alt="Your uploaded timetable"></section>';
+  const image = $('scheduleImage'),
+    status = $('scheduleStatus'),
+    remove = $('removeSchedule'),
+    form = $('schedule');
+  image.onload = () => {
+    image.hidden = remove.hidden = false;
+    status.textContent = '';
+  };
+  image.onerror = () => {
+    status.textContent = 'No timetable available.';
+  };
+  image.src = '/api/timetable';
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const file = $('image').files[0];
+    if (!file || file.size > 5 * 1024 * 1024) {
+      status.textContent = 'Choose an image up to 5 MiB.';
+      return;
+    }
+    form.querySelector('button').disabled = remove.disabled = true;
+    try {
+      const r = await fetch('/api/timetable', { method: 'POST', body: file });
+      if (r.status === 401) {
+        location.replace('/');
+        return;
+      }
+      if (!r.ok) {
+        const d = await r.json();
+        throw Error(d.message || d.error || 'Upload failed');
+      }
+      image.src = '/api/timetable?v=' + Date.now();
+      form.reset();
+      notify('Timetable saved');
+    } catch (e) {
+      status.textContent = e.message;
+    } finally {
+      form.querySelector('button').disabled = remove.disabled = false;
+    }
+  };
+  remove.onclick = async () => {
+    if (!confirm('Delete your timetable?')) return;
+    try {
+      await api('/api/timetable', 'DELETE');
+      image.hidden = remove.hidden = true;
+      image.removeAttribute('src');
+      notify('Timetable deleted');
+    } catch (e) {
+      error(e);
+    }
+  };
 }
 async function getClubs() {
   const rows = [];
@@ -86,7 +132,7 @@ async function refresh() {
   [events, clubs, od, hosts] = await Promise.all([
     api('/api/events'),
     getClubs(),
-    api('/api/milestones'),
+    user ? api('/api/milestones') : [],
     admin() ? api('/api/hosts') : [],
   ]);
 }
@@ -147,16 +193,19 @@ function draw() {
       '</p>';
 }
 function render() {
-  const tabs = ['Explore', 'Clubs', 'Saved', 'My OD'];
-  if (user.role !== 'STUDENT') tabs.push('Dashboard');
+  const tabs = ['Explore', 'Clubs', 'Saved'];
+  if (!user || user.role === 'STUDENT') tabs.push('Timetable');
+  if (user) tabs.push('My OD');
+  if (user && user.role !== 'STUDENT') tabs.push('Dashboard');
   if (!tabs.includes(page)) page = 'Explore';
   $('tabs').innerHTML = tabs
     .map(
       (v, i) =>
-        `<button data-page="${v}" class="${page === v ? 'active' : ''}">${icon(i === 4 ? 11 : i)}${v}</button>`,
+        `<button data-page="${v}" class="${page === v ? 'active' : ''}">${icon(v === 'Dashboard' ? 11 : v === 'Timetable' ? 0 : v === 'My OD' ? 3 : i)}${v}</button>`,
     )
     .join('');
   const [title, sub] = {
+    Timetable: ['Timetable', 'Your class schedule in one place.'],
     Explore: [
       'Explore events',
       'Find your next workshop, gig or game on campus.',
@@ -178,6 +227,7 @@ function render() {
     );
     const managed = clubs.filter(manages);
     main.innerHTML += '<div class="space"></div>';
+    if (page === 'Timetable') return showTimetable();
     if (page === 'My OD') {
       main.innerHTML +=
         '<section class="panel"><h2>Milestones</h2>' +
@@ -227,6 +277,11 @@ function render() {
           .join('') +
         '</div><div class="end section"><h2>Upcoming events</h2><select id="sorter" aria-label="Sort events"><option>Soonest first</option><option value="latest">Latest first</option></select></div>') +
     '<div id="cards" class="grid"></div>';
+  if (!user && page !== 'Clubs')
+    main.insertAdjacentHTML(
+      'beforeend',
+      '<p class="small">Guest bookmarks and registrations are linked to this browser. Clearing cookies removes your access.</p>',
+    );
   $('query').oninput = draw;
   if ($('sorter')) $('sorter').onchange = draw;
   draw();
@@ -349,13 +404,14 @@ document.addEventListener('click', async (ev) => {
   const d = b.dataset;
   try {
     if ('close' in d) return modal.close();
-    if (!user) return;
+
     if (d.page) {
       page = d.page;
       category = 0;
       render();
       await refresh();
-      if (page === d.page && !$('query')?.value) render();
+      if (page === d.page && page !== 'Timetable' && !$('query')?.value)
+        render();
       return;
     }
     if (b === account)
@@ -365,7 +421,7 @@ document.addEventListener('click', async (ev) => {
           '</h2><p>' +
           h(user.email) +
           ' · ' +
-          user.role +
+          user?.role +
           '</p><button class="primary" data-logout>Sign out</button>',
       );
     if ('logout' in d) {
@@ -442,7 +498,18 @@ document.addEventListener('click', async (ev) => {
 });
 async function boot() {
   user = (await api('/auth/me'))?.user;
-  if (!user) return login();
+  const returning = sessionStorage.getItem('returnTimetable');
+  sessionStorage.removeItem('returnTimetable');
+  if (returning) page = 'Timetable';
+  if (new URLSearchParams(location.search).get('login') === 'vit-required') {
+    notify('Use your verified @vitstudent.ac.in Google account.');
+    history.replaceState(null, '', '/');
+  }
+  if (!user) {
+    await refresh();
+    render();
+    return;
+  }
   account.hidden = false;
   account.textContent = user.name
     .split(' ')

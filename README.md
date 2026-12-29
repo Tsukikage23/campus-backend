@@ -68,8 +68,8 @@ client with `npm run prisma:generate`. Existing clubs start without a host.
 
 | Request | Access | Behavior |
 | --- | --- | --- |
-| GET /clubs?q=robot&limit=20&offset=0 | Signed in | Search names case-insensitively, sorted by name. Returns clubs and hasMore. Limit 1–100. |
-| GET /clubs/:id | Signed in | Return one club by UUID. |
+| GET /clubs?q=robot&limit=20&offset=0 | Public | Search names case-insensitively, sorted by name. Returns clubs and hasMore. Limit 1–100. |
+| GET /clubs/:id | Public | Return one club by UUID. |
 | POST /clubs | Admin | Create a club. Returns 201 and a Location header. |
 | PATCH /clubs/:id | Admin or assigned host | Edit the supplied fields only. Only admins can change hostId. |
 | DELETE /clubs/:id | Admin | Remove a club and detach its events. Returns 204. |
@@ -119,3 +119,23 @@ event cancelled. Only the assigned host or an administrator can perform these
 actions. Cancelled events remain visible until the scheduled start for users
 who bookmarked or registered for them. Those users can remove their entries.
 Cancellation sends no email and does not delete historical records.
+
+### Student sign-in
+
+New accounts and students require a verified Google email at exactly
+@vitstudent.ac.in and a matching Google Workspace hosted domain. Older student
+sessions require one fresh sign-in. Existing HOST and ADMIN accounts retain
+the verified COLLEGE_EMAIL_DOMAIN option. There is no club self-registration.
+
+### Guest access and timetable
+
+Explore, club browsing, saving and registration work without sign-in. Guest
+entries are linked to an HTTP-only browser cookie for 180 days. Clearing the
+cookie loses access. Guest counts represent browsers, not verified people.
+On sign-in the browser's entries transfer to the account. Use a separate
+browser profile on shared devices. OD records and management stay protected.
+
+Timetable → Upload timetable starts Google sign-in. Students can upload,
+view, replace or delete their own PNG or JPEG screenshot at /api/timetable
+(POST raw image bytes, GET or DELETE). Maximum 5 MiB and 12 megapixels.
+The server stores a normalized image, not parsed classes.

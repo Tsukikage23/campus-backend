@@ -522,3 +522,4 @@ button:disabled {
     white-space: nowrap;
   }
 }
+#scheduleImage {display:block;width:100%;height:auto;margin-top:20px;border-radius:12px} #schedule input{max-width:100%} #schedule label{min-width:0}

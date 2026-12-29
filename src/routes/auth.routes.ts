@@ -1,3 +1,4 @@
+import { transferGuest } from '../services/guest.js';
 import { Router } from 'express';
 import {
   authenticateGoogleCallback,
@@ -26,7 +27,16 @@ authRouter.get('/google/callback', googleCallbackRateLimiter, async (request, re
     return;
   }
 
-  const result = await authenticateGoogleCallback(code, state);
+  const result = await authenticateGoogleCallback(code, state).catch((error: unknown) => {
+    if (error instanceof Error && 'statusCode' in error && error.statusCode === 403
+        && request.accepts(['json', 'html']) === 'html') {
+      response.redirect(303, '/?login=vit-required');
+      return null;
+    }
+    throw error;
+  });
+  if (!result) return;
+  await transferGuest(request,response,result.user);
   response.cookie(SESSION_COOKIE_NAME, result.sessionId, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',

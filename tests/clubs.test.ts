@@ -51,7 +51,7 @@ describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with Postg
   }
 
   it('validates permissions, assignments and inputs', async () => {
-    expect((await call('')).status).toBe(401);
+    expect((await call('')).status).toBe(200);
     expect((await call(host, 'POST', '/clubs', { name })).status).toBe(403);
     expect((await call(admin, 'POST', '/clubs', { name: '  ' })).status).toBe(400);
     expect((await call(admin, 'POST', '/clubs', { name, hostId: student })).status).toBe(422);
@@ -142,6 +142,42 @@ describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with Postg
       await db.student.deleteMany({where:{email:student+'@example.edu'}});
       await db.club.delete({where:{id:club.id}});
     }
+  });
+  it('keeps guest registrations separate and blocks anonymous management',async()=>{
+    const e=await db.event.create({data:{title:name,startsAt:new Date(Date.now()+3600000),flyerUrls:[]}});
+    try{
+      const path='/api/events';
+      const list=await fetch(base+path);
+      const cookie=list.headers.get('set-cookie')!.split(';')[0]!;
+      const find=async(cookie:string)=>(await (await fetch(base+path,{headers:{cookie}})).json()).find((row:any)=>row.id===e.id);
+      for(const action of ['save','register']){
+        expect((await fetch(base+path+'/'+e.id+'/'+action,{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{"enabled":true}'})).status).toBe(204)
+      }
+      expect(await find(cookie)).toMatchObject({registered:true,saved:true});
+      expect(await find('')).toMatchObject({registered:false,saved:false});
+      expect(await find(cookie)).not.toHaveProperty('attendees');
+      expect((await call('','POST','/clubs',{name})).status).toBe(401);
+      expect((await call('','GET','/api/milestones')).status).toBe(401);
+      expect((await call('','POST',path,{})).status).toBe(401);
+    }finally{await db.event.delete({where:{id:e.id}})}
+  });
+
+  it('restricts timetable images to their student owner',async()=>{
+    const path='/api/timetable';
+    expect((await call('','GET',path)).status).toBe(401);
+    expect((await call(host,'GET',path)).status).toBe(403);
+    const sharp=(await import('sharp')).default;
+    const png=await sharp({create:{width:30,height:30,channels:3,background:'green'}}).png().toBuffer();
+    const upload=(body:Buffer)=>fetch(base+path,{method:'POST',headers:{cookie:'test='+student,'Content-Type':'image/png'},body});
+    expect((await upload(Buffer.from('bad'))).status).toBe(422);
+    expect((await upload(png)).status).toBe(204);
+    expect((await call(student,'GET',path)).headers.get('content-type')).toContain('image/png');
+    const second=randomUUID();
+    await db.user.create({data:{id:second,googleId:second,email:second+'@example.edu',name:'Second'}});
+    try{expect((await call(second,'GET',path)).status).toBe(404)}
+    finally{await db.user.delete({where:{id:second}})}
+    expect((await call(student,'DELETE',path)).status).toBe(204);
+    expect((await call(student,'GET',path)).status).toBe(404);
   });
   it('unassigns all clubs on demotion', async () => {
     await db.club.createMany({ data: [' A', ' B'].map(s => ({ name: name + s, hostId: host })) });

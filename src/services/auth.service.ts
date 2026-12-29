@@ -7,6 +7,9 @@ import type { AuthenticatedUser, SessionData } from '../types/auth.js';
 
 export const SESSION_COOKIE_NAME = 'campus_session';
 
+const studentDomain = 'vitstudent.ac.in';
+const studentEmail = /^[^@\s]+@vitstudent\.ac\.in$/i;
+
 class HttpError extends Error {
   statusCode: number;
 
@@ -99,8 +102,19 @@ export const authenticateGoogleCallback = async (code: string, state: string) =>
   const email = payload?.email?.trim().toLowerCase();
   const domain = config.collegeDomain.trim().toLowerCase().replace(/^@/, '');
 
-  if (!payload?.sub || !email || payload.email_verified !== true || !payload.name || !domain || email.split('@')[1] !== domain) {
+  if (!payload?.sub || !email || payload.email_verified !== true || !payload.name || !domain || !(/^[^@\s]+@[^@\s]+$/.test(email))) {
     throw new HttpError(403, 'Only verified college Google accounts are allowed');
+  }
+
+  const verifiedStudent = studentEmail.test(email) && payload.hd?.toLowerCase() === studentDomain;
+  // Only previously provisioned staff can use the existing college-domain rule.
+  if (!verifiedStudent) {
+    const existing = email.endsWith('@' + domain)
+      ? await prisma.user.findUnique({ where: { googleId: payload.sub } })
+      : null;
+    if (!existing || existing.role === 'STUDENT') {
+      throw new HttpError(403, 'Students must use their managed @vitstudent.ac.in Google account');
+    }
   }
 
   const user = await prisma.user.upsert({
@@ -120,7 +134,7 @@ export const authenticateGoogleCallback = async (code: string, state: string) =>
   });
 
   const sessionId = crypto.randomBytes(32).toString('hex');
-  const session: SessionData = { userId: user.id };
+  const session: SessionData = { userId: user.id, verifiedStudentEmail: verifiedStudent ? email : undefined };
   await redis.set(sessionKey(sessionId, config.sessionSecret), JSON.stringify(session), 'PX', config.maxAge);
 
   return { sessionId, maxAge: config.maxAge, user: toPublicUser(user) };
@@ -133,6 +147,7 @@ export const getUserFromSession = async (sessionId: string): Promise<Authenticat
 
   const session = JSON.parse(value) as SessionData;
   const user = await prisma.user.findUnique({ where: { id: session.userId } });
+  if (user?.role === 'STUDENT' && (!studentEmail.test(user.email) || user.email !== session.verifiedStudentEmail)) return null;
   return user ? toPublicUser(user) : null;
 };
 
