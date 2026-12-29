@@ -172,9 +172,22 @@ describe.skipIf(!process.env.CLUB_TEST_DATABASE_URL)('club management with Postg
     expect((await upload(Buffer.from('bad'))).status).toBe(422);
     expect((await upload(png)).status).toBe(204);
     expect((await call(student,'GET',path)).headers.get('content-type')).toContain('image/png');
+    const schedule=path+'/schedule';
+    await db.$executeRaw`UPDATE "Timetable" SET "schedule"=NULL WHERE "userId"=${student}::uuid`;
+    expect((await call(student,'POST',path+'/parse')).status).toBe(204);
+    expect((await call(student,'POST',path+'/parse')).status).toBe(409);
+    const draft=await (await call(student,'GET',schedule)).json();
+    expect(draft.confirmed).toBe(false);
+    expect(draft.slots).toEqual([]);
+    const changes={version:draft.version,window:draft.window,lessons:[{day:'Mon',start:'09:00',end:'11:00',label:'Lab'}]};
+    expect((await call(student,'PATCH',schedule,changes)).status).toBe(204);
+    expect((await call(student,'PATCH',schedule,changes)).status).toBe(409);
+    const saved=await (await call(student,'GET',schedule)).json();
+    expect(saved.slots[0]).toEqual({day:'Mon',start:'08:00',end:'09:00',duration:60});
     const second=randomUUID();
     await db.user.create({data:{id:second,googleId:second,email:second+'@example.edu',name:'Second'}});
-    try{expect((await call(second,'GET',path)).status).toBe(404)}
+    try{expect((await call(second,'GET',path)).status).toBe(404);
+    expect(await (await call(second,'GET',schedule)).json()).toBeNull()}
     finally{await db.user.delete({where:{id:second}})}
     expect((await call(student,'DELETE',path)).status).toBe(204);
     expect((await call(student,'GET',path)).status).toBe(404);

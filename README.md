@@ -138,4 +138,25 @@ browser profile on shared devices. OD records and management stay protected.
 Timetable → Upload timetable starts Google sign-in. Students can upload,
 view, replace or delete their own PNG or JPEG screenshot at /api/timetable
 (POST raw image bytes, GET or DELETE). Maximum 5 MiB and 12 megapixels.
-The server stores a normalized image, not parsed classes.
+
+### Automatic timetable parsing and free time
+
+Uploads run through offline English OCR. Use a clear, horizontal screenshot
+with English weekdays and explicit start/end times. The parser also tries
+grids with time headers above weekday rows and separate theory/lab rows.
+Slot codes alone do not identify an enrolled class. OCR can miss cells and
+misread hours. Review all seven days against the image before saving.
+
+The private schedule endpoint GET /api/timetable/schedule returns the draft,
+version and any confirmed gaps. PATCH the same URL with version, lessons
+(day, start, end, label) and window (start, end, minimum in minutes) to
+confirm. Times use campus-local HH:MM. POST /api/timetable/parse scans an
+older upload once. Replacing the image resets the schedule and deleting it
+removes both. The calculation merges overlapping classes and treats days
+without classes as free. It excludes no holidays, events or travel time.
+
+For Vellore VTOP use the complete dark-mode weekly grid with blue borders,
+red enrolled cells, both time headers and all seven days. The Vellore
+template uses fixed period times, including the separate lab boundaries.
+Check these against your semester before confirming. The registration list
+alone is not a timetable. Crop out the portal profile header before upload.

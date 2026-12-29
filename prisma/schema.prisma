@@ -134,6 +134,7 @@ model EventRegistration {
 }
 
 model Timetable {
+  schedule Json?
   userId String @id @db.Uuid
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   image Bytes

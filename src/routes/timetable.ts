@@ -1,5 +1,12 @@
 import { Router, raw } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import {
+  defaults,
+  freeSlots,
+  readSchedule,
+  review,
+  type Lesson,
+} from '../services/schedule.js';
 import sharp from 'sharp';
 import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
 import { prisma } from '../lib/prisma.js';
@@ -50,15 +57,23 @@ timetable.post(
         .toBuffer();
       if (image.length > 12000000) throw Error();
     } catch {
-      res
-        .status(422)
-        .json({
-          error: 'Invalid or oversized image. Try a smaller screenshot.',
-        });
+      res.status(422).json({
+        error: 'Invalid or oversized image. Try a smaller screenshot.',
+      });
       return;
     }
     const userId = req.user!.id;
-    const data = { image: new Uint8Array(image) };
+    let lessons: Lesson[] = [];
+    try {
+      lessons = await readSchedule(image);
+    } catch (err) {
+      if (err instanceof Error && 'statusCode' in err) throw err;
+      console.warn('Timetable OCR unavailable. Manual entry enabled.');
+    }
+    const data = {
+      image: new Uint8Array(image),
+      schedule: { lessons, window: defaults, confirmed: false },
+    };
     await prisma.timetable.upsert({
       where: { userId },
       create: { ...data, userId },
@@ -72,3 +87,79 @@ timetable.delete('/', async (req, res) => {
   await prisma.timetable.deleteMany({ where: { userId: req.user!.id } });
   res.sendStatus(204);
 });
+
+timetable.get('/schedule', async (req, res) => {
+  const record = await prisma.timetable.findUnique({
+    where: { userId: req.user!.id },
+    select: { schedule: true, updatedAt: true },
+  });
+  if (!record) {
+    res.json(null);
+    return;
+  }
+  const schedule = record.schedule as {
+    lessons: Lesson[];
+    window: typeof defaults;
+    confirmed: boolean;
+  } | null;
+  res.json({
+    version: record.updatedAt,
+    ...schedule,
+    slots: schedule?.confirmed
+      ? freeSlots(schedule.lessons, schedule.window)
+      : [],
+  });
+});
+
+timetable.patch('/schedule', async (req, res) => {
+  const schedule = review(req.body);
+  const version = req.body?.version;
+  if (
+    !schedule ||
+    typeof version !== 'string' ||
+    !Number.isFinite(Date.parse(version))
+  ) {
+    res.status(400).json({
+      error: 'Check each weekday, start and end time, and minimum gap.',
+    });
+    return;
+  }
+  const result = await prisma.timetable.updateMany({
+    where: { userId: req.user!.id, updatedAt: new Date(version) },
+    data: { schedule },
+  });
+  if (!result.count) {
+    res
+      .status(409)
+      .json({ error: 'Timetable changed. Refresh before saving.' });
+    return;
+  }
+  res.sendStatus(204);
+});
+
+timetable.post(
+  '/parse',
+  rateLimit({ windowMs: 60000, limit: 3, keyGenerator: (req) => req.user!.id }),
+  async (req, res) => {
+    const userId = req.user!.id;
+    const record = await prisma.timetable.findUnique({ where: { userId } });
+    if (!record || record.schedule !== null) {
+      res.status(409).json({ error: 'Refresh to load the current timetable.' });
+      return;
+    }
+    const lessons = await readSchedule(Buffer.from(record.image));
+    const result = await prisma.timetable.updateMany({
+      where: { userId, updatedAt: record.updatedAt },
+      data: { schedule: { lessons, window: defaults, confirmed: false } },
+    });
+    if (!result.count) {
+      res
+        .status(409)
+        .json({
+          error: 'Timetable changed while reading. Refresh to continue.',
+        });
+      return;
+    }
+    res.sendStatus(204);
+  },
+);

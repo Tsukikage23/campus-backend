@@ -1,3 +1,4 @@
+import { loadSchedule } from './schedule.js';
 import { poster, icon, cats, escapeHTML as h } from './art.js';
 const $ = (id) => document.getElementById(id);
 const main = $('main'),
@@ -71,6 +72,9 @@ function showTimetable() {
     status = $('scheduleStatus'),
     remove = $('removeSchedule'),
     form = $('schedule');
+  const planner = document.createElement('div');
+  main.append(planner);
+  loadSchedule(planner, api).catch(error);
   image.onload = () => {
     image.hidden = remove.hidden = false;
     status.textContent = '';
@@ -86,6 +90,8 @@ function showTimetable() {
       status.textContent = 'Choose an image up to 5 MiB.';
       return;
     }
+    status.textContent = 'Reading your timetable locally on the server…';
+    planner.hidden = true;
     form.querySelector('button').disabled = remove.disabled = true;
     try {
       const r = await fetch('/api/timetable', { method: 'POST', body: file });
@@ -99,10 +105,12 @@ function showTimetable() {
       }
       image.src = '/api/timetable?v=' + Date.now();
       form.reset();
-      notify('Timetable saved');
+      await loadSchedule(planner, api);
+      notify('Timetable saved. Review your weekly classes.');
     } catch (e) {
       status.textContent = e.message;
     } finally {
+      planner.hidden = false;
       form.querySelector('button').disabled = remove.disabled = false;
     }
   };
@@ -112,6 +120,7 @@ function showTimetable() {
       await api('/api/timetable', 'DELETE');
       image.hidden = remove.hidden = true;
       image.removeAttribute('src');
+      planner.replaceChildren();
       notify('Timetable deleted');
     } catch (e) {
       error(e);
