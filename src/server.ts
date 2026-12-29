@@ -4,7 +4,7 @@ import type { Worker } from 'bullmq';
 import { app } from './app.js';
 import { prisma } from './lib/prisma.js';
 import { redis } from './lib/redis.js';
-import type { FlyerJobData } from './queues/flyerQueue.js';
+import { closeFlyerQueue, type FlyerJobData } from './queues/flyerQueue.js';
 import { startBackend } from './startup.js';
 
 let server: Server | undefined;
@@ -36,6 +36,7 @@ const shutdown = async (reason: string, exitCode = 0) => {
       });
     }
     if (flyerWorker) await flyerWorker.close();
+    await closeFlyerQueue();
     await prisma.$disconnect();
     await redis.quit();
   } catch (error) {

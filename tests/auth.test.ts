@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     $queryRaw: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     user: {
       findUnique: vi.fn<(args: { where: { id: string } }) => Promise<unknown>>(),
+      updateMany: vi.fn(),
       upsert: vi.fn<(args: unknown) => Promise<unknown>>(),
     },
   },
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
     waitUntilReady: vi.fn<() => Promise<void>>(),
     close: vi.fn<() => Promise<void>>(),
   },
+  submitFlyer: vi.fn(), readFlyer: vi.fn(),
   createFlyerWorker: vi.fn<() => unknown>(),
   oauthClient: {
     generateAuthUrl: vi.fn(),
@@ -38,6 +40,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/lib/redis.js', () => ({ redis: mocks.redis }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: mocks.prisma }));
 vi.mock('../src/queues/flyerQueue.js', () => ({
+  submitFlyer: mocks.submitFlyer, readFlyer: mocks.readFlyer,
   createFlyerWorker: mocks.createFlyerWorker,
 }));
 vi.mock('google-auth-library', () => ({
@@ -379,5 +382,53 @@ describe('requireRole', () => {
     requireRole('STUDENT')({} as Request, {} as Response, next);
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+  });
+});
+
+describe('management access', () => {
+  const path = '/admin/users/11111111-1111-4111-8111-111111111111/role';
+  function login(role: string) {
+    mocks.redis.get.mockResolvedValue(JSON.stringify({ userId: user.id }));
+    mocks.prisma.user.findUnique.mockResolvedValue({ ...user, role });
+  }
+  const post = (route: string, body: string | Buffer, type = 'application/json', origin = 'http://localhost:3000') =>
+    fetch(baseUrl + route, { method: 'POST', body, headers: {
+      cookie: 'campus_session=test', 'Content-Type': type, origin,
+    } });
+
+  it.each(['HOST', 'STUDENT'])('blocks role changes by %s', async role => {
+    login(role);
+    expect((await post(path, '{"role":"HOST"}')).status).toBe(403);
+    expect(mocks.prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+  it('restricts administrators to managing non-admin roles', async () => {
+    login('ADMIN');
+    expect((await post(path, '{"role":"ADMIN"}')).status).toBe(400);
+    mocks.prisma.user.updateMany.mockResolvedValue({ count: 1 });
+    expect((await post(path, '{"role":"HOST"}')).status).toBe(204);
+    expect(mocks.prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: path.split('/')[3], role: { not: 'ADMIN' } }, data: { role: 'HOST' },
+    });
+  });
+  it('rejects untrusted browser origins', async () => {
+    login('ADMIN');
+    expect((await post(path, '{}', 'application/json', 'https://other.example')).status).toBe(403);
+    expect(mocks.prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+  it('rejects anonymous and student uploads', async () => {
+    expect((await post('/flyers', '{}')).status).toBe(401);
+    login('STUDENT');
+    expect((await post('/flyers', '{}')).status).toBe(403);
+  });
+  it('validates content before enqueueing a host upload', async () => {
+    login('HOST');
+    expect((await post('/flyers', '{}')).status).toBe(415);
+    expect((await post('/flyers', 'broken', 'image/png')).status).toBe(422);
+    expect(mocks.submitFlyer).not.toHaveBeenCalled();
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 100, height: 100, channels: 3, background: 'white' } }).png().toBuffer();
+    mocks.submitFlyer.mockResolvedValue('abc');
+    expect((await post('/flyers', png, 'image/png')).status).toBe(202);
+    expect(mocks.submitFlyer).toHaveBeenCalledWith(user.id, expect.any(Buffer));
   });
 });

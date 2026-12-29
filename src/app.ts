@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { isIP } from 'node:net';
+import { management } from './routes/management.js';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -88,7 +89,17 @@ app.use(cors({
   allowedHeaders: ['Content-Type'],
   optionsSuccessStatus: 204,
 }));
-app.use(express.json());
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const origin = req.get('origin');
+  if (req.method === 'POST' && origin !== undefined && !frontendOrigins.has(origin)) {
+    res.status(403).json({ error: 'Untrusted origin' });
+    return;
+  }
+  next();
+});
+app.use(express.json({ limit: '100kb' }));
+app.use(management);
 
 app.get('/health', (_request, response) => {
   response.json({ status: 'ok' });
